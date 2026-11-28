@@ -12,3 +12,12 @@ instead of editing history.
 | 4 | 2026-11-28 | Keep `profiles.yml` inside `dbt/` and commit it | Makes the repo self-contained; safe because the DuckDB connection has no credentials. |
 | 5 | 2026-11-28 | Use dbt Core v1 (1.12.x), not dbt v2 | The dbt-duckdb adapter is built and tested against v1, and most docs and tutorials assume it; upgrading later would be a separate, deliberate step. |
 | 6 | 2026-11-28 | Materialize staging and intermediate models as views, marts as tables | Views are cheap for light cleanup layers; marts are read repeatedly by Power BI and the models, so they are stored for speed. |
+| 7 | 2026-11-28 | Load raw tables with every source column as text; convert types in dbt staging | Avoids silent type guessing (e.g., state code `01` becoming `1`); conversions become visible, documented, and tested. |
+| 8 | 2026-11-28 | One raw table per source, years stacked by column name, plus `_data_year`, `_source_file`, `_loaded_at` | Column drift shows up as extra columns instead of misaligned data, and every row is traceable to its file. |
+| 9 | 2026-11-28 | Find CMS file URLs from the official catalog (`data.cms.gov/data.json`), not hard-coded links | New release years are picked up automatically, and links stay correct when CMS re-publishes. |
+| 10 | 2026-11-28 | Full reload of raw tables on every run (no incremental loading) | Data is annual and small enough; a full rebuild is simple and always repeatable. |
+| 11 | 2026-11-28 | Use all available data years (currently 2014–2024) | Longest history for forecasting; 2014–2022 were re-published together under one methodology. |
+| 12 | 2026-11-28 | Keep State rows with blank geography, labeled `Unspecified` (DQ-004) | Dropping them would be silent data loss; merging into `Unknown` would create duplicate keys. |
+| 13 | 2026-11-28 | Give each HCPCS code one consistent RBCS category across all years, using its latest assignment (DQ-006) | Category trends then reflect demand, not CMS re-labeling codes in 2015/16 and 2022–24. |
+| 14 | 2026-11-28 | Maintain a predecessor → successor HCPCS crosswalk in `data/reference/` (DQ-007) | Keeps product time series continuous across code replacements such as K0553 → A4239. |
+| 15 | 2026-11-28 | Keep catheter codes A4352/A4353 for 2023–2024 but flag them as anomalous; decide exclusion at forecasting (DQ-005) | Raw truth is preserved, and including or excluding suspected fraud becomes a deliberate, documented choice. |
