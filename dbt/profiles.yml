@@ -1,0 +1,7 @@
+dme:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: ../warehouse/dme.duckdb
+      threads: 4
