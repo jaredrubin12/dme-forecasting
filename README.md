@@ -35,7 +35,7 @@ All sources are public. Raw files are downloaded by scripts in `ingest/` and nev
 | [Medicare DME, Devices & Supplies – by Referring Provider and Service](https://data.cms.gov/provider-summary-by-type-of-service/medicare-durable-medical-equipment-devices-supplies/medicare-durable-medical-equipment-devices-supplies-by-referring-provider-and-service) | CMS | 2014–2024 | Open | Loaded and profiled (`raw.cms_dme_rfr`, 17.6M rows) |
 | NPPES NPI Registry | CMS | Monthly snapshot | Open | Planned |
 | [Census ACS 5-year](https://www.census.gov/programs-surveys/acs): population by age (table B01001) | U.S. Census Bureau | 2014–2024 releases (county), 2024 (ZCTA) | Free API key | Loaded and profiled (`raw.census_acs_county`, `raw.census_acs_zcta`) |
-| HUD-USPS ZIP code crosswalk | HUD | Quarterly | Free account + API token | Planned |
+| [HUD-USPS ZIP code crosswalk](https://www.huduser.gov/portal/datasets/usps_crosswalk.html): ZIP → county | HUD | Q4 of 2014–2024 | Free account + API token | Loaded and profiled (`raw.hud_zip_county`) |
 
 CMS data are U.S. Government Works (public domain). Key caveats, such as suppression of small
 counts, fee-for-service-only coverage, provider-level coverage of only ~75% of claims, and a 2022–2024 catheter billing anomaly, are documented in the
@@ -96,13 +96,22 @@ python ingest\investigate_cms_dme_rfr.py
 python ingest\download_census_acs.py       # needs CENSUS_API_KEY in .env (see below)
 python ingest\load_census_acs.py
 python ingest\profile_census_acs.py
+
+python ingest\download_hud_zip_county.py   # needs HUD_API_TOKEN in .env (see below)
+python ingest\load_hud_zip_county.py
+python ingest\profile_hud_zip_county.py
 ```
 
-The Census API needs a free key: request one at https://api.census.gov/data/key_signup.html,
-activate it from the confirmation email, and put it in a file named `.env` in the project root:
+Two sources need free credentials, stored in a file named `.env` in the project root:
+
+- **Census API key:** request one at https://api.census.gov/data/key_signup.html and activate it
+  from the confirmation email.
+- **HUD User API token:** register at https://www.huduser.gov/portal/dataset/uspszip-api.html
+  (dataset: USPS ZIP Code Crosswalk), then create a token.
 
 ```
 CENSUS_API_KEY=your-key-here
+HUD_API_TOKEN=your-token-here
 ```
 
 `.env` is git-ignored, so keys never reach GitHub.
@@ -119,7 +128,7 @@ are their dependencies.
 | Phase | Status |
 |---|---|
 | 1. Project setup: repo, environment, dbt skeleton, docs | Done |
-| 2. Ingest & profile source data | In progress: CMS Geography, CMS Referring Provider, Census ACS done |
+| 2. Ingest & profile source data | In progress: CMS Geography, CMS Referring Provider, Census ACS, HUD crosswalk done; NPPES optional |
 | 3. dbt staging, intermediate and mart models with tests | Planned |
 | 4. Demand forecasting | Planned |
 | 5. Provider scoring for sales targeting | Planned |

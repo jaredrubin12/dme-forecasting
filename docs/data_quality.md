@@ -9,6 +9,7 @@ then logged here with its evidence, impact, and how it is handled.
 - `ingest/profile_cms_dme_rfr.py`: general checks for the provider file (checks 1–12, incl. reconciliation to the Geography file)
 - `ingest/investigate_cms_dme_rfr.py`: provider-level drill-downs (catheter referrers, coverage, concentration)
 - `ingest/profile_census_acs.py`: Census ACS checks 1–8, incl. join tests to the CMS tables
+- `ingest/profile_hud_zip_county.py`: HUD crosswalk checks 1–9, incl. join tests to CMS provider ZIPs and Census counties
 
 **Status values:** Open (not yet handled), Planned (handling agreed, not built yet),
 Handled (built and tested), Accepted (known limitation, documented and left as is).
@@ -39,6 +40,11 @@ Handled (built and tested), Accepted (known limitation, documented and left as i
 | DQ-020 | census_acs | Unreliable 65+ estimates in a few tiny counties | Low | Planned |
 | DQ-021 | census_acs | Population 65+ is not the Medicare fee-for-service population | High | Planned |
 | DQ-022 | census_acs | No ACS data for island territories; a few provider ZIPs have no ZCTA | Low | Accepted |
+| DQ-023 | hud_zip_county | Address-type ratios sum to 0 for ZIPs with no addresses of that type | Medium | Planned |
+| DQ-024 | hud_zip_county | 24–29% of ZIPs span more than one county | Medium | Planned |
+| DQ-025 | hud_zip_county | HUD county codes lag Census boundary changes by up to 8 years | Medium | Planned |
+| DQ-026 | hud_zip_county | `city` and `state` columns only exist from 2021 | Low | Accepted |
+| DQ-027 | hud_zip_county | ~0.1% of provider claims have ZIPs not in the crosswalk | Low | Accepted |
 
 ## Details
 
@@ -159,7 +165,8 @@ Handled (built and tested), Accepted (known limitation, documented and left as i
 - **Found:** 2026-11-30, `profile_census_acs.py` check 6
 - **Evidence:** 2015: Wade Hampton Census Area, AK (02270) renamed Kusilvak (02158); Shannon County, SD (46113) renamed Oglala Lakota (46102). 2020: Valdez-Cordova Census Area, AK (02261) split into Chugach (02063) and Copper River (02066). 2022: Connecticut's 8 counties (09001–09015) replaced by 9 planning regions (09110–09190), which do not map one-to-one.
 - **Impact:** county time series break at these years if joined on FIPS code; Connecticut has no consistent county history across 2021→2022.
-- **Handling:** open; decided when county marts are built: a county crosswalk in `data/reference/` vs. rolling up to state (the CMS data is state-level anyway).
+- **Update 2026-11-30 (HUD):** the HUD crosswalk adopted these changes years later than Census (DQ-025); its 2024 Q4 file uses exactly the Census 2024 county list.
+- **Handling:** open; decided when county marts are built: a county crosswalk in `data/reference/` vs. rolling up to state (the CMS data is state-level anyway). Provider-to-county mapping already uses today's codes (decision 27).
 
 ### DQ-020: Unreliable 65+ estimates in tiny counties
 - **Found:** 2026-11-30, `profile_census_acs.py` check 5
@@ -178,6 +185,36 @@ Handled (built and tested), Accepted (known limitation, documented and left as i
 - **Evidence:** the ACS covers the 50 states, DC, and Puerto Rico only; CMS state codes for Guam, the Virgin Islands, the Northern Mariana Islands, military, unknown, and foreign locations (0.03% of CMS state-level claims, 2024) have no Census match. Of 15,674 provider ZIPs in 2024, 15,326 match a ZCTA (98.4% of NPIs, 98.3% of claims); the rest are mostly PO-box or single-building ZIPs without a ZCTA.
 - **Impact:** small; these areas get no population figures.
 - **Handling:** accepted; shown as "Other / unmapped" (with DQ-015). ZIP-to-county mapping will use the HUD crosswalk, not ZCTAs.
+
+### DQ-023: Address-type ratios that sum to 0
+- **Found:** 2026-11-30, `profile_hud_zip_county.py` checks 2 and 3
+- **Evidence:** for every ZIP and year, `tot_ratio` sums to exactly 1. The type ratios sum to either 1 or 0; they are 0 when the ZIP has no addresses of that type. `bus_ratio` sums to 0 for 41,204 of 434,252 ZIP-years (~9.5%), `res_ratio` for 49,472, `oth_ratio` for 41,939.
+- **Impact:** weighting providers by `bus_ratio` alone would give providers in residential-only ZIPs a weight of 0, silently dropping them from county totals.
+- **Handling:** weight = `bus_ratio`, falling back to `tot_ratio` for ZIPs whose business ratios sum to 0 (decision 28); a dbt test asserts every ZIP's weights sum to 1.
+
+### DQ-024: ZIPs spanning several counties
+- **Found:** 2026-11-30, `profile_hud_zip_county.py` checks 4 and 5
+- **Evidence:** 23.5% (2014) to 28.8% (2024) of ZIPs map to more than one county (up to 10); 0–6 per year span two states. About 26% of CMS provider claims are in split ZIPs, but in ~73% of split ZIPs one county holds ≥ 90% of business addresses; claims in ZIPs without such a dominant county are 3.3–3.7%.
+- **Impact:** a ZIP alone does not identify a provider's county for about a quarter of volume, though for most of it the answer is near-certain.
+- **Handling:** each provider is assigned to the county with the largest weight in their ZIP (decision 29); ratio-weighted allocation is kept for sensitivity checks on county totals.
+
+### DQ-025: HUD county codes lag Census boundary changes
+- **Found:** 2026-11-30, `profile_hud_zip_county.py` checks 7 and 8 + API probe of ZIP 06830
+- **Evidence:** HUD kept the 2015 Alaska and South Dakota renames (02270 → 02158, 46113 → 46102) at their old codes until 2023, kept Valdez-Cordova (02261; split by Census in 2020) until 2023, and switched Connecticut to planning regions in 2023 (Census: 2022). The 2014 file still has Bedford city, VA (51515), merged in 2013. The 2023 file has a placeholder county `99999` (3 rows, ratios < 0.4%). Only the 2024 Q4 file matches the Census county list exactly.
+- **Impact:** joining year-specific HUD files to same-year Census counties fails for these areas, most visibly all of Connecticut in 2022.
+- **Handling:** all years are mapped with the 2024 Q4 crosswalk (decision 27). The 2024 file matches 99.90–99.95% of provider claims in every year, at least as well as the same-year files.
+
+### DQ-026: City and state columns added in 2021
+- **Found:** 2026-11-30, download check + `load_hud_zip_county.py`
+- **Evidence:** the API returns `city` and `state` only from 2021 Q4 onward; 2014–2020 files have 6 columns, later files 8. Loading by column name leaves them blank (not misaligned) for 2014–2020.
+- **Impact:** none for joins: the county code (`geoid`) carries the state FIPS in its first two digits.
+- **Handling:** accepted; state is derived from `geoid`.
+
+### DQ-027: Provider ZIPs not in the crosswalk
+- **Found:** 2026-11-30, `profile_hud_zip_county.py` checks 5 and 6
+- **Evidence:** 0.05–0.11% of provider claims per year have a ZIP not in that year's crosswalk. The largest are lockbox or unique ZIPs (Dallas 75320 and 75284, Detroit 48267), military mail (09180), and foreign postal codes (e.g., Bermuda `HM 17`): billing or overseas addresses, not practice locations.
+- **Impact:** negligible volume with no county.
+- **Handling:** accepted; grouped as "Other / unmapped" with DQ-015 and DQ-022.
 
 ## Positive findings (checked and clean)
 
@@ -205,6 +242,11 @@ Handled (built and tested), Accepted (known limitation, documented and left as i
 | census_acs | Missing estimates | None: no estimate cell is blank or coded as missing in any file |
 | census_acs | Plausibility | 65+ never exceeds total population; U.S. 65+ of 58.4M in the 2020–2024 release is consistent with published Census figures |
 | census_acs | State join to CMS | All 52 Census states match CMS state codes (99.97% of CMS state-level claims) |
+| hud_zip_county | Load completeness | Rows loaded = CSV records per file, every year (587,769 total) |
+| hud_zip_county | Keys | Year + ZIP + county unique; all ZIPs and county codes are 5 digits |
+| hud_zip_county | Ratio values | All numeric and between 0 and 1; `tot_ratio` sums to exactly 1 for every ZIP and year |
+| hud_zip_county | Provider ZIP match | 99.89–99.95% of CMS provider claims match a ZIP, every year (vs. 98.3% for ZCTAs) |
+| hud_zip_county | Census county join | 2024 Q4 county codes match the Census 2024 county list exactly (3,222; territories aside) |
 
 ## Known risks to profile
 
@@ -216,5 +258,5 @@ From CLAUDE.md. Each one is profiled per source and moved into the log above.
 | Column names and formats change between release years | CMS DMEPOS | None found in either file |
 | HCPCS codes added, retired, or redefined over time | CMS DMEPOS | Confirmed (DQ-006, DQ-007, DQ-008) |
 | Providers change NPIs, addresses, and specialties | CMS DMEPOS, NPPES | Addresses and specialties: confirmed (DQ-013). NPI changes: to be checked with NPPES |
-| ZIP codes map to more than one county | HUD crosswalk, Census | ZIP → ZCTA: 98.3% of provider claims match (DQ-022). ZIP → county: to be profiled with HUD |
-| Geographic codes change over time | Census | Confirmed for counties (DQ-019) |
+| ZIP codes map to more than one county | HUD crosswalk, Census | Confirmed: 24–29% of ZIPs, ~26% of provider claims (DQ-024); 99.9% of provider claims match the HUD crosswalk |
+| Geographic codes change over time | Census, HUD | Confirmed for counties (DQ-019), and HUD lags Census (DQ-025) |

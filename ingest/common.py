@@ -32,11 +32,11 @@ def read_env(name: str) -> str:
     raise RuntimeError(f"{name} not set: add a line {name}=... to {env_file}")
 
 
-def get_with_retry(url: str, params: dict | None = None, stream: bool = False,
-                   max_attempts: int = 6) -> requests.Response:
-    """GET url (with optional query params); on rate limits and temporary server errors, wait and retry with backoff."""
+def get_with_retry(url: str, params: dict | None = None, headers: dict | None = None,
+                   stream: bool = False, max_attempts: int = 6) -> requests.Response:
+    """GET url (optional query params and headers); on rate limits and temporary server errors, wait and retry."""
     for attempt in range(1, max_attempts + 1):
-        response = requests.get(url, params=params, stream=stream, timeout=120)
+        response = requests.get(url, params=params, headers=headers, stream=stream, timeout=120)
         if response.status_code in RETRY_STATUSES and attempt < max_attempts:
             wait = wait_seconds(response, attempt)
             print(f"      HTTP {response.status_code} for {url.rsplit('/', 1)[-1]}: "
