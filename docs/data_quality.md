@@ -8,6 +8,7 @@ then logged here with its evidence, impact, and how it is handled.
 - `ingest/investigate_cms_dme_geo.py`: drill-downs behind specific findings (sections A–G)
 - `ingest/profile_cms_dme_rfr.py`: general checks for the provider file (checks 1–12, incl. reconciliation to the Geography file)
 - `ingest/investigate_cms_dme_rfr.py`: provider-level drill-downs (catheter referrers, coverage, concentration)
+- `ingest/profile_census_acs.py`: Census ACS checks 1–8, incl. join tests to the CMS tables
 
 **Status values:** Open (not yet handled), Planned (handling agreed, not built yet),
 Handled (built and tested), Accepted (known limitation, documented and left as is).
@@ -32,6 +33,12 @@ Handled (built and tested), Accepted (known limitation, documented and left as i
 | DQ-014 | cms_dme_rfr | Data dictionary wrong on specialty source values | Low | Accepted |
 | DQ-015 | cms_dme_rfr | Non-state locations and non-numeric ZIPs (territories, military, foreign) | Low | Planned |
 | DQ-016 | cms_dme_rfr | High-cost drugs billed through DME dominate some specialties | Medium | Open |
+| DQ-017 | census_acs | Special code `-555555555` in margin-of-error columns | Low | Planned |
+| DQ-018 | census_acs | 5-year estimates overlap: each release averages five years | Medium | Planned |
+| DQ-019 | census_acs | County codes change: renames (2015), Alaska split (2020), Connecticut regions (2022) | Medium | Open |
+| DQ-020 | census_acs | Unreliable 65+ estimates in a few tiny counties | Low | Planned |
+| DQ-021 | census_acs | Population 65+ is not the Medicare fee-for-service population | High | Planned |
+| DQ-022 | census_acs | No ACS data for island territories; a few provider ZIPs have no ZCTA | Low | Accepted |
 
 ## Details
 
@@ -91,7 +98,8 @@ Handled (built and tested), Accepted (known limitation, documented and left as i
 - **Found:** 2026-11-28, methodology section 5
 - **Evidence:** the data excludes Medicare Advantage, private insurance, Medicaid-only, VA, and Tricare patients. National claims fell from 93.7M (2014) to 77.6M (2024), −17%, consistent with (but not proof of) beneficiaries moving to Medicare Advantage.
 - **Impact:** declining volume may reflect a shrinking covered population rather than lower demand per person.
-- **Handling:** open. Candidate: add a fee-for-service enrollment denominator by state and year (CMS publishes one) before forecasting. To decide in the forecasting phase.
+- **Update 2026-11-30 (Census, `profile_census_acs.py` check 3):** over the same releases the U.S. population aged 65+ grew from 43.8M to 58.4M (+33%), while fee-for-service DME claims fell 17%. Falling claims therefore do not mean falling demand; the shift to Medicare Advantage is the most likely driver.
+- **Handling:** open. Candidate: add a fee-for-service enrollment denominator by state and year (CMS publishes one) before forecasting. To decide in the forecasting phase. Census 65+ alone is not a substitute (DQ-021).
 
 ### DQ-010: Data dictionary out of date on RBCS levels
 - **Found:** 2026-11-28, profile check 11
@@ -135,6 +143,42 @@ Handled (built and tested), Accepted (known limitation, documented and left as i
 - **Impact:** a dollar-based score would rank specialists in drugs a medical supply distributor typically does not sell (specialty pharmacy) above high-volume equipment referrers.
 - **Handling:** open; product scope for scoring (equipment and supplies vs. drugs) is a business decision for the scoring phase.
 
+### DQ-017: Special code in Census margin-of-error columns
+- **Found:** 2026-11-30, ACS documentation + `profile_census_acs.py` check 2
+- **Evidence:** the value `-555555555` appears in 34,063 county margin cells (about one per county per year, the total-population margin) and 13 ZCTA margin cells. Census uses it for "controlled" estimates that are fixed to official population estimates and therefore have no sampling error. No other special codes (`-666666666`, `-999999999`, …) appear, and no estimate cell is coded.
+- **Impact:** the code is a valid number; treated as a quantity it would subtract half a billion from any margin calculation.
+- **Handling:** staging converts every negative estimate or margin to NULL with a reason flag (`controlled` for `-555555555`); a dbt test asserts no negatives remain.
+
+### DQ-018: Overlapping 5-year estimates
+- **Found:** 2026-11-30, ACS documentation
+- **Evidence:** the "2024" ACS 5-year release pools responses from 2020–2024. Consecutive releases share four of five years.
+- **Impact:** release-to-release changes are smoothed and lag the real trend by about two years; Census advises comparing only non-overlapping periods.
+- **Handling:** staging records the period (`period_start`, `period_end`). The series is used as a slow-moving driver and per-capita denominator, never to explain a single-year change (decision 25).
+
+### DQ-019: County codes change over time
+- **Found:** 2026-11-30, `profile_census_acs.py` check 6
+- **Evidence:** 2015: Wade Hampton Census Area, AK (02270) renamed Kusilvak (02158); Shannon County, SD (46113) renamed Oglala Lakota (46102). 2020: Valdez-Cordova Census Area, AK (02261) split into Chugach (02063) and Copper River (02066). 2022: Connecticut's 8 counties (09001–09015) replaced by 9 planning regions (09110–09190), which do not map one-to-one.
+- **Impact:** county time series break at these years if joined on FIPS code; Connecticut has no consistent county history across 2021→2022.
+- **Handling:** open; decided when county marts are built: a county crosswalk in `data/reference/` vs. rolling up to state (the CMS data is state-level anyway).
+
+### DQ-020: Unreliable 65+ estimates in tiny counties
+- **Found:** 2026-11-30, `profile_census_acs.py` check 5
+- **Evidence:** the 65+ estimate's coefficient of variation (margin ÷ 1.645 ÷ estimate; margin of the sum = square root of summed squared margins) has a median of ~4%. Four counties exceed 30% in 2024: Kalawao, HI (14 ± 34), Kenedy, TX (57 ± 46), King, TX (65 ± 40), Loving, TX (27 ± 48); 4–7 counties per year overall.
+- **Impact:** per-capita rates and rankings for these counties are mostly noise.
+- **Handling:** the 65+ margin and CV are computed in dbt; estimates with CV > 30% are flagged and excluded from rankings.
+
+### DQ-021: Population 65+ is not the Medicare fee-for-service population
+- **Found:** 2026-11-30, ACS documentation + CMS methodology (DQ-009)
+- **Evidence:** roughly one in eight Medicare beneficiaries is under 65 (disability, end-stage renal disease), and they are heavy DME users; many people aged 65+ are in Medicare Advantage, whose claims are not in the CMS files. U.S. 65+ grew 33% over 2014–2024 while fee-for-service claims fell 17%.
+- **Impact:** "claims per 1,000 seniors" would mix real demand differences with differences in Medicare Advantage enrollment; high-MA areas would look like low demand.
+- **Handling:** Census 65+ is used as a market-size measure (potential customers), not as the denominator for CMS utilization rates (decision 25). A fee-for-service enrollment denominator remains the open DQ-009 item.
+
+### DQ-022: Geographic coverage gaps between Census and CMS
+- **Found:** 2026-11-30, `profile_census_acs.py` checks 7 and 8
+- **Evidence:** the ACS covers the 50 states, DC, and Puerto Rico only; CMS state codes for Guam, the Virgin Islands, the Northern Mariana Islands, military, unknown, and foreign locations (0.03% of CMS state-level claims, 2024) have no Census match. Of 15,674 provider ZIPs in 2024, 15,326 match a ZCTA (98.4% of NPIs, 98.3% of claims); the rest are mostly PO-box or single-building ZIPs without a ZCTA.
+- **Impact:** small; these areas get no population figures.
+- **Handling:** accepted; shown as "Other / unmapped" (with DQ-015). ZIP-to-county mapping will use the HUD crosswalk, not ZCTAs.
+
 ## Positive findings (checked and clean)
 
 | Source | Check | Result |
@@ -154,6 +198,13 @@ Handled (built and tested), Accepted (known limitation, documented and left as i
 | cms_dme_rfr | Provider attributes within a year | One state, ZIP, specialty, and name per NPI per year |
 | cms_dme_rfr | Specialty filled | Blank on only 0.5–0.9% of rows; ~93% of NPIs from claims, ~7% from NPPES |
 | cms_dme_rfr | Entity type | 99.997% individuals; organizations fall from 121 NPIs (2014) to 2 (2024) |
+| census_acs | Load completeness | Rows loaded = CSV records per file (35,428 county rows, 33,772 ZCTA rows) |
+| census_acs | Column drift across 11 releases | None: same requested variables every year |
+| census_acs | Variable definitions | The 12 B01001 cells for 65+ have identical names 2014–2024 (labels gained colons in later releases, so selection is by name and age band, not full label) |
+| census_acs | Keys | Year + state + county and ZCTA unique and well-formed; 52 state codes (50 + DC + PR) |
+| census_acs | Missing estimates | None: no estimate cell is blank or coded as missing in any file |
+| census_acs | Plausibility | 65+ never exceeds total population; U.S. 65+ of 58.4M in the 2020–2024 release is consistent with published Census figures |
+| census_acs | State join to CMS | All 52 Census states match CMS state codes (99.97% of CMS state-level claims) |
 
 ## Known risks to profile
 
@@ -165,4 +216,5 @@ From CLAUDE.md. Each one is profiled per source and moved into the log above.
 | Column names and formats change between release years | CMS DMEPOS | None found in either file |
 | HCPCS codes added, retired, or redefined over time | CMS DMEPOS | Confirmed (DQ-006, DQ-007, DQ-008) |
 | Providers change NPIs, addresses, and specialties | CMS DMEPOS, NPPES | Addresses and specialties: confirmed (DQ-013). NPI changes: to be checked with NPPES |
-| ZIP codes map to more than one county | HUD crosswalk, Census | To be profiled |
+| ZIP codes map to more than one county | HUD crosswalk, Census | ZIP → ZCTA: 98.3% of provider claims match (DQ-022). ZIP → county: to be profiled with HUD |
+| Geographic codes change over time | Census | Confirmed for counties (DQ-019) |

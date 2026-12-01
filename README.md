@@ -34,7 +34,7 @@ All sources are public. Raw files are downloaded by scripts in `ingest/` and nev
 | [Medicare DME, Devices & Supplies – by Geography and Service](https://data.cms.gov/provider-summary-by-type-of-service/medicare-durable-medical-equipment-devices-supplies/medicare-durable-medical-equipment-devices-supplies-by-geography-and-service) | CMS | 2014–2024 | Open | Loaded and profiled (`raw.cms_dme_geo`) |
 | [Medicare DME, Devices & Supplies – by Referring Provider and Service](https://data.cms.gov/provider-summary-by-type-of-service/medicare-durable-medical-equipment-devices-supplies/medicare-durable-medical-equipment-devices-supplies-by-referring-provider-and-service) | CMS | 2014–2024 | Open | Loaded and profiled (`raw.cms_dme_rfr`, 17.6M rows) |
 | NPPES NPI Registry | CMS | Monthly snapshot | Open | Planned |
-| Census ACS 5-year: population 65+ | U.S. Census Bureau | Latest 5-year | Free API key | Planned |
+| [Census ACS 5-year](https://www.census.gov/programs-surveys/acs): population by age (table B01001) | U.S. Census Bureau | 2014–2024 releases (county), 2024 (ZCTA) | Free API key | Loaded and profiled (`raw.census_acs_county`, `raw.census_acs_zcta`) |
 | HUD-USPS ZIP code crosswalk | HUD | Quarterly | Free account + API token | Planned |
 
 CMS data are U.S. Government Works (public domain). Key caveats, such as suppression of small
@@ -92,7 +92,20 @@ python ingest\download_cms_dme_rfr.py      # ~6.8 GB; CMS rate-limits, so expect
 python ingest\load_cms_dme_rfr.py          # load into raw.cms_dme_rfr (~30 seconds)
 python ingest\profile_cms_dme_rfr.py
 python ingest\investigate_cms_dme_rfr.py
+
+python ingest\download_census_acs.py       # needs CENSUS_API_KEY in .env (see below)
+python ingest\load_census_acs.py
+python ingest\profile_census_acs.py
 ```
+
+The Census API needs a free key: request one at https://api.census.gov/data/key_signup.html,
+activate it from the confirmation email, and put it in a file named `.env` in the project root:
+
+```
+CENSUS_API_KEY=your-key-here
+```
+
+`.env` is git-ignored, so keys never reach GitHub.
 
 Downloads are safe to re-run: finished files are skipped, and a partial download is never
 mistaken for a complete one. The DuckDB file grows to about 1.2 GB.
@@ -106,7 +119,7 @@ are their dependencies.
 | Phase | Status |
 |---|---|
 | 1. Project setup: repo, environment, dbt skeleton, docs | Done |
-| 2. Ingest & profile source data | In progress: CMS Geography and Referring Provider files done |
+| 2. Ingest & profile source data | In progress: CMS Geography, CMS Referring Provider, Census ACS done |
 | 3. dbt staging, intermediate and mart models with tests | Planned |
 | 4. Demand forecasting | Planned |
 | 5. Provider scoring for sales targeting | Planned |
