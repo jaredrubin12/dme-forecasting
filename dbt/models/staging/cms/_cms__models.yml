@@ -58,3 +58,71 @@ models:
           - dbt_utils.accepted_range:
               arguments:
                 min_value: 0
+
+  - name: stg_cms__dme_rfr
+    description: >
+      CMS DME by Referring Provider and Service, typed and renamed. One row per data year,
+      referring NPI, HCPCS code, and rental flag. Provider attributes are as reported for that
+      data year and can change between years (DQ-013). Rows with fewer than 11 claims are not
+      published, so totals understate the market by about a quarter (DQ-011).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [data_year, referring_npi, hcpcs_code, is_rental]
+      - dbt_utils.equal_rowcount:
+          arguments:
+            compare_model: source('cms', 'cms_dme_rfr')
+      - dbt_utils.expression_is_true:   # NPI format: 10 digits starting with 1 or 2
+          arguments:
+            expression: "regexp_full_match(referring_npi, '[12][0-9]{9}')"
+    columns:
+      - name: data_year
+        data_tests: [not_null]
+      - name: referring_npi
+        description: National Provider Identifier of the ordering provider (10 digits, text).
+        data_tests:
+          - not_null
+      - name: entity_code
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['I', 'O']
+      - name: is_us_state_or_dc
+        description: True for the 50 states and DC (state FIPS 01-56); false for territories, military, foreign, unknown (DQ-015).
+        data_tests: [not_null]
+      - name: specialty_source
+        description: Where the specialty came from, mapped from the values actually in the data (DQ-014).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['claims', 'nppes_specialty', 'nppes_taxonomy']
+      - name: hcpcs_code
+        data_tests: [not_null]
+      - name: is_rental
+        data_tests: [not_null]
+      - name: beneficiaries
+        description: Distinct beneficiaries; NULL means suppressed (1-10), on 65-70% of rows (DQ-012). Not additive.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 11
+      - name: claims
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 11
+      - name: services
+        description: Units of service; the unit varies by HCPCS code, so do not sum across codes (DQ-003).
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: total_allowed_amount
+        description: Average allowed amount x services (DQ-003). The additive dollar measure.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
