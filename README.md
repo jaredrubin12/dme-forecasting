@@ -33,7 +33,7 @@ All sources are public. Raw files are downloaded by scripts in `ingest/` and nev
 |---|---|---|---|---|
 | [Medicare DME, Devices & Supplies – by Geography and Service](https://data.cms.gov/provider-summary-by-type-of-service/medicare-durable-medical-equipment-devices-supplies/medicare-durable-medical-equipment-devices-supplies-by-geography-and-service) | CMS | 2014–2024 | Open | Loaded and profiled (`raw.cms_dme_geo`) |
 | [Medicare DME, Devices & Supplies – by Referring Provider and Service](https://data.cms.gov/provider-summary-by-type-of-service/medicare-durable-medical-equipment-devices-supplies/medicare-durable-medical-equipment-devices-supplies-by-referring-provider-and-service) | CMS | 2014–2024 | Open | Loaded and profiled (`raw.cms_dme_rfr`, 17.6M rows) |
-| NPPES NPI Registry | CMS | Monthly snapshot | Open | Planned |
+| [NPPES Deactivated NPI Report](https://download.cms.gov/nppes/NPI_Files.html) | CMS | Monthly snapshot (first: 2026-11-09) | Open | Loaded and profiled (`raw.nppes_deactivated`); full registry not needed (decision 30) |
 | [Census ACS 5-year](https://www.census.gov/programs-surveys/acs): population by age (table B01001) | U.S. Census Bureau | 2014–2024 releases (county), 2024 (ZCTA) | Free API key | Loaded and profiled (`raw.census_acs_county`, `raw.census_acs_zcta`) |
 | [HUD-USPS ZIP code crosswalk](https://www.huduser.gov/portal/datasets/usps_crosswalk.html): ZIP → county | HUD | Q4 of 2014–2024 | Free account + API token | Loaded and profiled (`raw.hud_zip_county`) |
 
@@ -100,6 +100,10 @@ python ingest\profile_census_acs.py
 python ingest\download_hud_zip_county.py   # needs HUD_API_TOKEN in .env (see below)
 python ingest\load_hud_zip_county.py
 python ingest\profile_hud_zip_county.py
+
+python ingest\download_nppes_deactivated.py   # latest monthly file; earlier months are kept
+python ingest\load_nppes_deactivated.py
+python ingest\profile_nppes_deactivated.py
 ```
 
 Two sources need free credentials, stored in a file named `.env` in the project root:
@@ -120,7 +124,7 @@ Downloads are safe to re-run: finished files are skipped, and a partial download
 mistaken for a complete one. The DuckDB file grows to about 1.2 GB.
 
 `requirements.txt` pins every package version for reproducibility. The packages chosen
-directly are: duckdb, dbt-duckdb, pandas, requests, statsmodels, scikit-learn. The rest
+directly are: duckdb, dbt-duckdb, pandas, openpyxl, requests, statsmodels, scikit-learn. The rest
 are their dependencies.
 
 ## Project status
@@ -128,7 +132,7 @@ are their dependencies.
 | Phase | Status |
 |---|---|
 | 1. Project setup: repo, environment, dbt skeleton, docs | Done |
-| 2. Ingest & profile source data | In progress: CMS Geography, CMS Referring Provider, Census ACS, HUD crosswalk done; NPPES optional |
+| 2. Ingest & profile source data | Done: 5 sources loaded and profiled, 30 data quality findings logged |
 | 3. dbt staging, intermediate and mart models with tests | Planned |
 | 4. Demand forecasting | Planned |
 | 5. Provider scoring for sales targeting | Planned |

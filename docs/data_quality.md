@@ -10,6 +10,7 @@ then logged here with its evidence, impact, and how it is handled.
 - `ingest/investigate_cms_dme_rfr.py`: provider-level drill-downs (catheter referrers, coverage, concentration)
 - `ingest/profile_census_acs.py`: Census ACS checks 1–8, incl. join tests to the CMS tables
 - `ingest/profile_hud_zip_county.py`: HUD crosswalk checks 1–9, incl. join tests to CMS provider ZIPs and Census counties
+- `ingest/profile_nppes_deactivated.py`: NPPES deactivation checks 1–8, incl. the join to CMS referring providers
 
 **Status values:** Open (not yet handled), Planned (handling agreed, not built yet),
 Handled (built and tested), Accepted (known limitation, documented and left as is).
@@ -45,6 +46,9 @@ Handled (built and tested), Accepted (known limitation, documented and left as i
 | DQ-025 | hud_zip_county | HUD county codes lag Census boundary changes by up to 8 years | Medium | Planned |
 | DQ-026 | hud_zip_county | `city` and `state` columns only exist from 2021 | Low | Accepted |
 | DQ-027 | hud_zip_county | ~0.1% of provider claims have ZIPs not in the crosswalk | Low | Accepted |
+| DQ-028 | nppes_deactivated | Excel layout: title row above the header, dates as `MM/DD/YYYY` text | Low | Handled |
+| DQ-029 | nppes_deactivated | Snapshot only: no reason, no reactivation date, no history kept by CMS | Medium | Planned |
+| DQ-030 | nppes_deactivated | 2.8% of referring providers have a deactivated NPI today | Medium | Planned |
 
 ## Details
 
@@ -80,6 +84,7 @@ Handled (built and tested), Accepted (known limitation, documented and left as i
 - **Handling:** raw data unchanged. An anomaly flag on A4352/A4353 for 2023–2024 is added in the intermediate layer; whether to exclude or adjust is decided in the forecasting phase.
 - **Update 2026-11-29 (provider file, `investigate_cms_dme_rfr.py` A1–B):** the scheme is visible from **2022**. Referring NPIs with ≥ $1M of catheter allowed dollars in a year: 0 every year 2014–2021, then 86 (2022), 1,974 (2023), 611 (2024). The top 15 referrers of 2023 are general/family practitioners (not urologists), 14 of 15 had $0 of catheters in 2022, each used a single supplier, and six Illinois NPIs show near-identical totals ($4.26–4.37M, 292–302 claims). Because the claims were billed in large volumes per NPI, almost none were suppressed: provider-level coverage of national catheter dollars rose from 70% (2021) to 98% (2023), while all other products stayed at 67–69%.
 - **Caution:** the publicly reported scheme used stolen provider identities, so many of these NPIs are likely victims, not participants. Investigation output shows NPI, specialty, and state only, never names.
+- **Update 2026-11-30 (NPPES):** only 30 of 2,455 catheter-anomaly referrers (1.2%) have a deactivated NPI, all since 2023, so NPI deactivation is not a usable fraud signal here (DQ-030).
 - **Updated handling:** the flag covers **2022–2024** (decision 16). Provider scoring must exclude or neutralize these codes for those years, or a naive ranking would put the anomalous referrers at the top (the top 1% share of dollars jumps from ~27% to 44% in 2023 when catheters are included).
 
 ### DQ-006: RBCS product categories revised over time
@@ -216,6 +221,24 @@ Handled (built and tested), Accepted (known limitation, documented and left as i
 - **Impact:** negligible volume with no county.
 - **Handling:** accepted; grouped as "Other / unmapped" with DQ-015 and DQ-022.
 
+### DQ-028: Excel layout of the deactivation report
+- **Found:** 2026-11-30, file inspection (step 2c.2)
+- **Evidence:** the monthly zip holds one `.xlsx` sheet whose first row is a title (`NPPES Deactivated Records as of Nov 09 2026`) and whose second row is the header (`NPI`, `NPPES Deactivation Date`). Dates are US-format text (`11/08/2026`).
+- **Impact:** a naive load would use the title as the column name; a guessed date format could swap day and month.
+- **Handling:** the loader skips the title row and stops with an error if the title or header ever changes; staging parses dates with the explicit `%m/%d/%Y` format (0 failures).
+
+### DQ-029: Deactivation report is a snapshot without reasons or history
+- **Found:** 2026-11-30, file inspection + NPPES download page
+- **Evidence:** two columns only: NPI and deactivation date. No reason (death, retirement, business closure, fraud), no reactivation date. CMS posts only the latest month and replaces the file name monthly; reactivated NPIs presumably drop off the list.
+- **Impact:** the flag means "NPI deactivated as of the snapshot date", not "excluded from Medicare" or "fraud". An active NPI can still be revoked or excluded through other systems (PECOS, the OIG exclusion list).
+- **Handling:** each monthly file is kept under its dated name (decision 31), building history over time; the dashboard labels the flag with its snapshot date.
+
+### DQ-030: Referring providers with a deactivated NPI
+- **Found:** 2026-11-30, `profile_nppes_deactivated.py` checks 3–8
+- **Evidence:** 17,670 of 631,489 referring NPIs (2.8%) are deactivated as of 2026-11-09: 11.6% of those last seen in 2014, falling to 0.4% of those active in 2024. Their share of each year's claims falls from 4.95% (2014) to 0.28% (2024). In the 2024 ranking, 9 of the top 1% (2,783 referrers) and 173 of the top 20% are deactivated. Catheter-anomaly referrers: 30 of 2,455 (1.2%).
+- **Impact:** past volume from these providers is real, but they cannot be sales targets today.
+- **Handling:** an "NPI active as of snapshot" flag in the provider dimension; deactivated providers are excluded from current target lists but kept in historical demand and trend metrics (decision 33).
+
 ## Positive findings (checked and clean)
 
 | Source | Check | Result |
@@ -247,6 +270,9 @@ Handled (built and tested), Accepted (known limitation, documented and left as i
 | hud_zip_county | Ratio values | All numeric and between 0 and 1; `tot_ratio` sums to exactly 1 for every ZIP and year |
 | hud_zip_county | Provider ZIP match | 99.89–99.95% of CMS provider claims match a ZIP, every year (vs. 98.3% for ZCTAs) |
 | hud_zip_county | Census county join | 2024 Q4 county codes match the Census 2024 county list exactly (3,222; territories aside) |
+| nppes_deactivated | Load completeness | Rows loaded = sheet rows − title − header (360,673) |
+| nppes_deactivated | Keys and values | NPIs unique and 10 digits; NPIs and dates stored as text in Excel (no digit loss); every date parses as `MM/DD/YYYY` (2005-05-23 to 2026-11-08) |
+| nppes_deactivated | Claims after deactivation | None: no referring NPI appears in a CMS data year that starts after its deactivation date (verified two ways) |
 
 ## Known risks to profile
 
@@ -257,6 +283,6 @@ From CLAUDE.md. Each one is profiled per source and moved into the log above.
 | Small cell counts suppressed or redacted | CMS DMEPOS | Geography file: DQ-002. Provider file: DQ-011, DQ-012 |
 | Column names and formats change between release years | CMS DMEPOS | None found in either file |
 | HCPCS codes added, retired, or redefined over time | CMS DMEPOS | Confirmed (DQ-006, DQ-007, DQ-008) |
-| Providers change NPIs, addresses, and specialties | CMS DMEPOS, NPPES | Addresses and specialties: confirmed (DQ-013). NPI changes: to be checked with NPPES |
+| Providers change NPIs, addresses, and specialties | CMS DMEPOS, NPPES | Addresses and specialties: confirmed (DQ-013). NPIs: an individual's NPI is permanent; the change that occurs is deactivation (DQ-030) |
 | ZIP codes map to more than one county | HUD crosswalk, Census | Confirmed: 24–29% of ZIPs, ~26% of provider claims (DQ-024); 99.9% of provider claims match the HUD crosswalk |
 | Geographic codes change over time | Census, HUD | Confirmed for counties (DQ-019), and HUD lags Census (DQ-025) |
