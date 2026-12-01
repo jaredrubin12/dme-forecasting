@@ -6,6 +6,8 @@ then logged here with its evidence, impact, and how it is handled.
 **Evidence scripts** (re-run any time):
 - `ingest/profile_cms_dme_geo.py`: general checks (row counts, duplicates, nulls, numeric validity)
 - `ingest/investigate_cms_dme_geo.py`: drill-downs behind specific findings (sections A–G)
+- `ingest/profile_cms_dme_rfr.py`: general checks for the provider file (checks 1–12, incl. reconciliation to the Geography file)
+- `ingest/investigate_cms_dme_rfr.py`: provider-level drill-downs (catheter referrers, coverage, concentration)
 
 **Status values:** Open (not yet handled), Planned (handling agreed, not built yet),
 Handled (built and tested), Accepted (known limitation, documented and left as is).
@@ -18,12 +20,18 @@ Handled (built and tested), Accepted (known limitation, documented and left as i
 | DQ-002 | cms_dme_geo | Suppression: small rows dropped, small beneficiary counts blanked | Medium | Accepted |
 | DQ-003 | cms_dme_geo | Distinct counts and service units are not additive | High | Planned |
 | DQ-004 | cms_dme_geo | 126 State rows with blank geography (2014–2020) | Low | Planned |
-| DQ-005 | cms_dme_geo | Catheter codes A4352/A4353 spike in 2023–2024 (suspected fraud) | High | Planned |
+| DQ-005 | cms_dme_geo, cms_dme_rfr | Catheter codes A4352/A4353 spike in 2022–2024 (suspected fraud) | High | Planned |
 | DQ-006 | cms_dme_geo | RBCS product categories revised over time | High | Planned |
 | DQ-007 | cms_dme_geo | HCPCS code replacement: CGM K0553/K0554 → A4239/E2103 | High | Planned |
 | DQ-008 | cms_dme_geo | New lymphedema benefit codes start in 2024 | Medium | Accepted |
 | DQ-009 | cms_dme_geo | Fee-for-service Medicare only; covered population shrinking | High | Open |
 | DQ-010 | cms_dme_geo | Data dictionary out of date on RBCS level values | Low | Accepted |
+| DQ-011 | cms_dme_rfr | Provider rows cover only ~75% of claims and ~62–69% of dollars (suppression) | High | Planned |
+| DQ-012 | cms_dme_rfr | Beneficiary counts blank on 65–70% of rows | Medium | Accepted |
+| DQ-013 | cms_dme_rfr | Provider state, ZIP, and specialty change from year to year | High | Open |
+| DQ-014 | cms_dme_rfr | Data dictionary wrong on specialty source values | Low | Accepted |
+| DQ-015 | cms_dme_rfr | Non-state locations and non-numeric ZIPs (territories, military, foreign) | Low | Planned |
+| DQ-016 | cms_dme_rfr | High-cost drugs billed through DME dominate some specialties | Medium | Open |
 
 ## Details
 
@@ -57,6 +65,9 @@ Handled (built and tested), Accepted (known limitation, documented and left as i
 - **External confirmation:** publicly reported scheme in which a small group of suppliers billed for catheters that were not ordered or delivered; CMS reports stopping over 99% of those payments. See the [CMS case study](https://cms.gov/files/document/cpi-urinary-catheter-case-study.pdf) and the [HHS-OIG report](https://oig.hhs.gov/reports/all/2025/medicare-improperly-paid-suppliers-for-intermittent-urinary-catheters).
 - **Impact:** this dataset reports *allowed* amounts on final-action claims and does not net out stopped or recovered payments. A forecast trained on raw 2023–2024 dollars would learn a catheter boom that did not happen.
 - **Handling:** raw data unchanged. An anomaly flag on A4352/A4353 for 2023–2024 is added in the intermediate layer; whether to exclude or adjust is decided in the forecasting phase.
+- **Update 2026-11-29 (provider file, `investigate_cms_dme_rfr.py` A1–B):** the scheme is visible from **2022**. Referring NPIs with ≥ $1M of catheter allowed dollars in a year: 0 every year 2014–2021, then 86 (2022), 1,974 (2023), 611 (2024). The top 15 referrers of 2023 are general/family practitioners (not urologists), 14 of 15 had $0 of catheters in 2022, each used a single supplier, and six Illinois NPIs show near-identical totals ($4.26–4.37M, 292–302 claims). Because the claims were billed in large volumes per NPI, almost none were suppressed: provider-level coverage of national catheter dollars rose from 70% (2021) to 98% (2023), while all other products stayed at 67–69%.
+- **Caution:** the publicly reported scheme used stolen provider identities, so many of these NPIs are likely victims, not participants. Investigation output shows NPI, specialty, and state only, never names.
+- **Updated handling:** the flag covers **2022–2024** (decision 16). Provider scoring must exclude or neutralize these codes for those years, or a naive ranking would put the anomalous referrers at the top (the top 1% share of dollars jumps from ~27% to 44% in 2023 when catheters are included).
 
 ### DQ-006: RBCS product categories revised over time
 - **Found:** 2026-11-28, profile checks 10 and 11; investigate section C
@@ -88,6 +99,42 @@ Handled (built and tested), Accepted (known limitation, documented and left as i
 - **Impact:** `Unknown` reads like missing data but is a real group.
 - **Handling:** documented; relabeled honestly (e.g., "Other (non-DME RBCS)") when categories are built.
 
+### DQ-011: Provider rows cover only part of the market (suppression at provider grain)
+- **Found:** 2026-11-29, `profile_cms_dme_rfr.py` checks 4, 5a, 11, 12; `investigate_cms_dme_rfr.py` B
+- **Evidence:** rows with fewer than 11 claims are dropped per referring NPI × HCPCS × rental flag (minimum claims is exactly 11). Summed provider rows equal 74–76% of national claims every year (Geography file National rows) and 62–69% of allowed dollars excluding catheters. By state (2024), claims coverage ranges from 60.8% (Puerto Rico) and 64% (Maine) to 80% (Wyoming). Rows per year fall 25% (1.79M → 1.35M) while referring NPIs stay flat (~280–298K): rows per NPI drop from 6.3 to 4.8 as per-provider volumes shrink and more cells fall under the threshold (see DQ-009).
+- **Impact:** summing providers understates market size by about a quarter, unevenly by state. Low-volume and emerging referrers are invisible for the products they order in small numbers.
+- **Handling:** demand totals and forecasts come from the Geography file. The provider file is used for relative ranking and share within a territory, and the dashboard states the coverage gap (decision 17).
+
+### DQ-012: Beneficiary counts mostly blank in the provider file
+- **Found:** 2026-11-29, `profile_cms_dme_rfr.py` checks 3 and 4
+- **Evidence:** `Tot_Suplr_Benes` is blank on 65.3% (2014) to 70.3% (2023) of rows; the minimum non-blank value is exactly 11. (Geography file: ~11%.)
+- **Impact:** beneficiary counts cannot support provider-level metrics.
+- **Handling:** blanks stay NULL; provider metrics use claims, services, and allowed dollars instead (decision 18).
+
+### DQ-013: Provider attributes change over time
+- **Found:** 2026-11-29, `profile_cms_dme_rfr.py` checks 9 and 10
+- **Evidence:** within a year, every NPI has exactly one state, ZIP, specialty, and name (0 conflicts). Between consecutive years, of NPIs present in both, 1.2–1.5% change state, 3.8–4.4% change ZIP, and 0.9–2.2% change specialty. Changes occur between files of the same release too, so addresses are recorded per data year, not as one snapshot at publication.
+- **Impact:** provider attributes are a slowly changing dimension. Attributing a provider's history to their current territory and attributing each year to that year's territory give different answers.
+- **Handling:** open; decided when `dim_provider` is built (current-state vs. year-specific attributes).
+
+### DQ-014: Data dictionary wrong on specialty source values
+- **Found:** 2026-11-29, `profile_cms_dme_rfr.py` check 5b
+- **Evidence:** the dictionary says the values are `claims-specialty` and `NPPES-specialty`. The data has three values with different capitalization: `Claim-Specialty` (95.5% of rows), `NPPES-Specialty` (3.8%), `NPPES-Taxonomy` (0.6%). A filter written from the dictionary matched nothing.
+- **Impact:** filters copied from the documentation silently return zero rows.
+- **Handling:** staging maps the actual values to a tested accepted-values list.
+
+### DQ-015: Non-state locations and non-numeric ZIP codes
+- **Found:** 2026-11-29, `profile_cms_dme_rfr.py` checks 5b, 6, 7
+- **Evidence:** besides the 50 states and DC: Puerto Rico, Virgin Islands, Guam, Northern Mariana Islands, American Samoa, Micronesia (`FM`) and Palau (`PW`) with blank FIPS, military mail codes `AA`/`AE`/`AP` (FIPS `9A`–`9C`), `ZZ`/`9E` for foreign countries (DE, CA, SA, JP, …), and `XX`/`9D` unknown. Together under 0.2% of rows. ZIP: 250 blank (the `XX` country rows) and 111 non-numeric (e.g., `AP`). RUCA category blank or `Unknown` on ~0.1% of rows.
+- **Impact:** these cannot be mapped to counties or sales territories.
+- **Handling:** kept, flagged in staging as outside the 50 states + DC, and grouped as "Other / unmapped" in territory views.
+
+### DQ-016: High-cost drugs billed through the DME benefit
+- **Found:** 2026-11-29, `investigate_cms_dme_rfr.py` C2 and a follow-up query
+- **Evidence:** 15% of Allergy/Immunology referrers rank in the top 1% of all referrers by allowed dollars (2024). About 80% of their allowed dollars are subcutaneous immune globulin drugs (J1559 Hizentra $178M, J1555 Cuvitru $91M, J1575 HyQvia $43M, …), billed under DME because they are infused with a pump. These codes sit in RBCS `Unknown` (DQ-010).
+- **Impact:** a dollar-based score would rank specialists in drugs a medical supply distributor typically does not sell (specialty pharmacy) above high-volume equipment referrers.
+- **Handling:** open; product scope for scoring (equipment and supplies vs. drugs) is a business decision for the scoring phase.
+
 ## Positive findings (checked and clean)
 
 | Source | Check | Result |
@@ -98,6 +145,15 @@ Handled (built and tested), Accepted (known limitation, documented and left as i
 | cms_dme_geo | Numeric columns | All numeric; no negatives; counts are whole numbers |
 | cms_dme_geo | Leading/trailing spaces | None |
 | cms_dme_geo | Obsolete `WW` drug codes | None (2015 reclassification applied to re-published 2014 data) |
+| cms_dme_rfr | Download completeness | File lines − header = CMS API row count, every year |
+| cms_dme_rfr | Load completeness | Rows loaded = file lines − header, every year (17,615,201 total) |
+| cms_dme_rfr | Column drift across three release batches (ry25 v20, ry25 v10, ry26 v10) | None: identical 33 columns in all 11 files |
+| cms_dme_rfr | Duplicates on year + NPI + HCPCS + rental flag | None |
+| cms_dme_rfr | NPI format | All 10 digits starting with 1 or 2; none blank (631,489 distinct NPIs) |
+| cms_dme_rfr | Numeric columns | All numeric; no negatives (1,096 rows with $0 average payment, plausible secondary-payer cases) |
+| cms_dme_rfr | Provider attributes within a year | One state, ZIP, specialty, and name per NPI per year |
+| cms_dme_rfr | Specialty filled | Blank on only 0.5–0.9% of rows; ~93% of NPIs from claims, ~7% from NPPES |
+| cms_dme_rfr | Entity type | 99.997% individuals; organizations fall from 121 NPIs (2014) to 2 (2024) |
 
 ## Known risks to profile
 
@@ -105,8 +161,8 @@ From CLAUDE.md. Each one is profiled per source and moved into the log above.
 
 | Risk | Source(s) | Status |
 |---|---|---|
-| Small cell counts suppressed or redacted | CMS DMEPOS | Geography file: profiled (DQ-002). Provider file: to be profiled |
-| Column names and formats change between release years | CMS DMEPOS | Geography file: none found. Provider file: to be profiled |
+| Small cell counts suppressed or redacted | CMS DMEPOS | Geography file: DQ-002. Provider file: DQ-011, DQ-012 |
+| Column names and formats change between release years | CMS DMEPOS | None found in either file |
 | HCPCS codes added, retired, or redefined over time | CMS DMEPOS | Confirmed (DQ-006, DQ-007, DQ-008) |
-| Providers change NPIs, addresses, and specialties | CMS DMEPOS, NPPES | To be profiled (provider file, NPPES) |
+| Providers change NPIs, addresses, and specialties | CMS DMEPOS, NPPES | Addresses and specialties: confirmed (DQ-013). NPI changes: to be checked with NPPES |
 | ZIP codes map to more than one county | HUD crosswalk, Census | To be profiled |

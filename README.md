@@ -32,13 +32,13 @@ All sources are public. Raw files are downloaded by scripts in `ingest/` and nev
 | Source | Publisher | Years | Access | Status |
 |---|---|---|---|---|
 | [Medicare DME, Devices & Supplies – by Geography and Service](https://data.cms.gov/provider-summary-by-type-of-service/medicare-durable-medical-equipment-devices-supplies/medicare-durable-medical-equipment-devices-supplies-by-geography-and-service) | CMS | 2014–2024 | Open | Loaded and profiled (`raw.cms_dme_geo`) |
-| Medicare DME, Devices & Supplies – by Referring Provider and Service | CMS | 2014–2024 | Open | Planned |
+| [Medicare DME, Devices & Supplies – by Referring Provider and Service](https://data.cms.gov/provider-summary-by-type-of-service/medicare-durable-medical-equipment-devices-supplies/medicare-durable-medical-equipment-devices-supplies-by-referring-provider-and-service) | CMS | 2014–2024 | Open | Loaded and profiled (`raw.cms_dme_rfr`, 17.6M rows) |
 | NPPES NPI Registry | CMS | Monthly snapshot | Open | Planned |
 | Census ACS 5-year: population 65+ | U.S. Census Bureau | Latest 5-year | Free API key | Planned |
 | HUD-USPS ZIP code crosswalk | HUD | Quarterly | Free account + API token | Planned |
 
 CMS data are U.S. Government Works (public domain). Key caveats, such as suppression of small
-counts, fee-for-service-only coverage, and a 2023 catheter billing anomaly, are documented in the
+counts, fee-for-service-only coverage, provider-level coverage of only ~75% of claims, and a 2022–2024 catheter billing anomaly, are documented in the
 [data quality log](docs/data_quality.md).
 
 ## Tech stack
@@ -87,7 +87,15 @@ python ingest\download_cms_dme_geo.py      # download the yearly CSVs to data/ra
 python ingest\load_cms_dme_geo.py          # load them into DuckDB table raw.cms_dme_geo
 python ingest\profile_cms_dme_geo.py       # print data quality checks
 python ingest\investigate_cms_dme_geo.py   # print the evidence behind the data quality log
+
+python ingest\download_cms_dme_rfr.py      # ~6.8 GB; CMS rate-limits, so expect 30+ minutes with retries
+python ingest\load_cms_dme_rfr.py          # load into raw.cms_dme_rfr (~30 seconds)
+python ingest\profile_cms_dme_rfr.py
+python ingest\investigate_cms_dme_rfr.py
 ```
+
+Downloads are safe to re-run: finished files are skipped, and a partial download is never
+mistaken for a complete one. The DuckDB file grows to about 1.2 GB.
 
 `requirements.txt` pins every package version for reproducibility. The packages chosen
 directly are: duckdb, dbt-duckdb, pandas, requests, statsmodels, scikit-learn. The rest
@@ -98,7 +106,7 @@ are their dependencies.
 | Phase | Status |
 |---|---|
 | 1. Project setup: repo, environment, dbt skeleton, docs | Done |
-| 2. Ingest & profile source data | In progress: CMS Geography & Service done |
+| 2. Ingest & profile source data | In progress: CMS Geography and Referring Provider files done |
 | 3. dbt staging, intermediate and mart models with tests | Planned |
 | 4. Demand forecasting | Planned |
 | 5. Provider scoring for sales targeting | Planned |

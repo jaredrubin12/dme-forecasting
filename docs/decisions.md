@@ -21,3 +21,8 @@ instead of editing history.
 | 13 | 2026-11-28 | Give each HCPCS code one consistent RBCS category across all years, using its latest assignment (DQ-006) | Category trends then reflect demand, not CMS re-labeling codes in 2015/16 and 2022–24. |
 | 14 | 2026-11-28 | Maintain a predecessor → successor HCPCS crosswalk in `data/reference/` (DQ-007) | Keeps product time series continuous across code replacements such as K0553 → A4239. |
 | 15 | 2026-11-28 | Keep catheter codes A4352/A4353 for 2023–2024 but flag them as anomalous; decide exclusion at forecasting (DQ-005) | Raw truth is preserved, and including or excluding suspected fraud becomes a deliberate, documented choice. |
+| 16 | 2026-11-29 | Extend the catheter anomaly flag (decision 15) to 2022–2024 (DQ-005) | The provider file shows the scheme starting in 2022 (86 referrers with ≥ $1M, up from 0). |
+| 17 | 2026-11-29 | Size the market from the Geography file; use the provider file only for ranking and share within territories (DQ-011) | Provider rows miss ~25% of claims through suppression, unevenly by state. |
+| 18 | 2026-11-29 | Build provider metrics on claims, services, and allowed dollars, not beneficiary counts (DQ-012) | Beneficiary counts are blank on 65–70% of provider rows. |
+| 19 | 2026-11-29 | Show anomalous referrers by NPI, specialty, and state only, never by name | A billing pattern is not proof of wrongdoing; many flagged NPIs are likely identity-theft victims, and the repo is public. |
+| 20 | 2026-11-29 | Shared ingest helpers in `ingest/common.py`: paths, download with retry and backoff, raw table load | CMS rate-limits bulk downloads (HTTP 429); one tested load routine keeps every raw table built the same way. |
