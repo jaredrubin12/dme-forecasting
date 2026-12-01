@@ -1,0 +1,60 @@
+version: 2
+
+models:
+  - name: stg_cms__dme_geo
+    description: >
+      CMS DME by Geography and Service, typed and renamed. One row per data year, geography
+      (National, a state code, or Unspecified), HCPCS code, and rental flag. National and State
+      rows are both present: always filter on geography_level (DQ-001).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [data_year, geography_key, hcpcs_code, is_rental]
+      - dbt_utils.equal_rowcount:
+          arguments:
+            compare_model: source('cms', 'cms_dme_geo')
+    columns:
+      - name: data_year
+        data_tests: [not_null]
+      - name: geography_level
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['National', 'State']
+      - name: geography_key
+        description: "'NATIONAL', the state FIPS code, or 'UNSPECIFIED' for State rows with a blank code (DQ-004)."
+        data_tests: [not_null]
+      - name: state_fips
+        description: State FIPS code as published (text, keeps leading zeros); NULL on National and Unspecified rows.
+      - name: hcpcs_code
+        data_tests: [not_null]
+      - name: is_rental
+        data_tests: [not_null]
+      - name: beneficiaries
+        description: Distinct beneficiaries; NULL means suppressed (1-10), never zero (DQ-002). Not additive across codes.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 11
+      - name: claims
+        description: Supplier claims; rows with 10 or fewer are not published (DQ-002).
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 11
+      - name: services
+        description: Units of service; the unit varies by HCPCS code, so do not sum across codes (DQ-003).
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: total_allowed_amount
+        description: Average allowed amount x services (DQ-003). The additive dollar measure.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0

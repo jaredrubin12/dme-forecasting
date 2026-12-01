@@ -1,0 +1,17 @@
+version: 2
+
+sources:
+  - name: cms
+    description: >
+      CMS Medicare Durable Medical Equipment, Devices & Supplies (DMEPOS), loaded unchanged
+      by ingest/load_cms_dme_*.py. Every source column is text; see docs/data_quality.md.
+    schema: raw
+    tables:
+      - name: cms_dme_geo
+        description: >
+          By Geography and Service, 2014-2024. One row per year, geography level (National or
+          State), geography, HCPCS code, and rental flag.
+      - name: cms_dme_rfr
+        description: >
+          By Referring Provider and Service, 2014-2024. One row per year, referring NPI,
+          HCPCS code, and rental flag. Rows with fewer than 11 claims are not published.

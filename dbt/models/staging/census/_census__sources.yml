@@ -1,0 +1,13 @@
+version: 2
+
+sources:
+  - name: census
+    description: >
+      U.S. Census Bureau ACS 5-year estimates, table B01001 (sex by age), loaded unchanged by
+      ingest/load_census_acs.py. Every source column is text.
+    schema: raw
+    tables:
+      - name: census_acs_county
+        description: One row per ACS 5-year release (2014-2024) and county.
+      - name: census_acs_zcta
+        description: One row per ZIP Code Tabulation Area, 2024 release only.

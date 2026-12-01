@@ -1,0 +1,11 @@
+version: 2
+
+sources:
+  - name: nppes
+    description: >
+      CMS NPPES monthly Deactivated NPI Report, loaded unchanged by
+      ingest/load_nppes_deactivated.py. Every source column is text.
+    schema: raw
+    tables:
+      - name: nppes_deactivated
+        description: One row per snapshot date and deactivated NPI.

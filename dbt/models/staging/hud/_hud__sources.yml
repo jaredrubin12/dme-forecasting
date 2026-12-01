@@ -1,0 +1,11 @@
+version: 2
+
+sources:
+  - name: hud
+    description: >
+      HUD-USPS ZIP code crosswalk, ZIP to county, Q4 of each year 2014-2024, loaded unchanged
+      by ingest/load_hud_zip_county.py. Every source column is text.
+    schema: raw
+    tables:
+      - name: hud_zip_county
+        description: One row per year, ZIP code, and county, with address-share ratios.
